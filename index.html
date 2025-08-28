@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>2P Canvas Fighter</title>
+  <style>
+    /* ===== Design tokens ===== */
+    :root {
+      --bg: #0b0f17;
+      --panel: #121826;
+      --text: #e6edf3;
+      --muted: #9aa7b2;
+      --p1: #4ade80; /* green */
+      --p2: #60a5fa; /* blue  */
+      --accent: #f59e0b; /* amber */
+      --danger: #ef4444; /* red */
+      --border: #1f2a44;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+      background: radial-gradient(1200px 1200px at 50% -200px, #1a2336 0%, var(--bg) 60%);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+    }
+
+    .wrap { width: min(1100px, 96vw); }
+
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 1rem; margin: 1rem auto 0.5rem;
+    }
+    h1 { font-size: clamp(1.1rem, 2.2vw + 0.6rem, 1.8rem); margin: 0; letter-spacing: .5px; }
+
+    .panel { background: linear-gradient(180deg, #0f1525, #0e1422); border: 1px solid var(--border);
+      border-radius: 16px; padding: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+
+    .hud { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; margin-bottom: 12px; }
+
+    .bar { height: 16px; background: #0e1626; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .fill { height: 100%; transition: width .15s ease; }
+    .p1 { background: linear-gradient(90deg, #14532d, var(--p1)); }
+    .p2 { background: linear-gradient(90deg, #1e3a8a, var(--p2)); }
+
+    .timer { font-variant-numeric: tabular-nums; font-weight: 700; padding: 0 .75rem; }
+
+    canvas { display: block; width: 100%; height: auto; background: radial-gradient(650px 300px at 50% -50px, #1f2940 0, #0c1221 60%);
+             border: 1px solid var(--border); border-radius: 12px; }
+
+    footer { color: var(--muted); font-size: .9rem; margin: .6rem .25rem 1rem; display:flex; justify-content:space-between; gap:.75rem; flex-wrap:wrap; }
+    .keys { display: grid; grid-template-columns: repeat(2, max-content); gap: .35rem .75rem; align-items:center; }
+    kbd { background: #0f1629; border: 1px solid #203054; border-bottom-width: 3px; border-radius: 8px; padding: .15rem .4rem; font-weight: 700; }
+
+    .btns { display:flex; gap:.5rem; }
+    button { cursor:pointer; background:#0f1629; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:.45rem .7rem; font-weight:600; }
+    button:hover{ border-color:#2c3e67; }
+
+    .toast { position: fixed; inset: auto 12px 12px auto; background: #0f1629; border:1px solid var(--border);
+      padding:.6rem .75rem; border-radius: 10px; color:var(--muted); font-size:.9rem; }
+
+    /* Overlay help popup */
+    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); display:none; place-items:center; z-index: 10; }
+    .overlay[aria-hidden="false"]{ display:grid; }
+    .card { background:#0f1629; border:1px solid var(--border); color:var(--text); padding:16px; border-radius:12px; width:min(560px,92vw); }
+    .card h2 { margin:.25rem 0 0.75rem; font-size:1.1rem; }
+    .grid-2 { display:grid; grid-template-columns: 1fr 1fr; gap:.75rem; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>2P Canvas Fighter</h1>
+      <div class="btns">
+        <button id="btnHelp" title="H">Help</button>
+        <button id="btnPause" title="P">Pause</button>
+        <button id="btnReset" title="R">Reset</button>
+      </div>
+    </header>
+
+    <div class="panel">
+      <div class="hud">
+        <div class="bar" aria-label="P1 health"><div id="hp1" class="fill p1" style="width:100%"></div></div>
+        <div class="timer" id="timer">60</div>
+        <div class="bar" aria-label="P2 health"><div id="hp2" class="fill p2" style="width:100%"></div></div>
+      </div>
+      <canvas id="game" width="960" height="540" aria-label="Game canvas"></canvas>
+    </div>
+
+    <footer>
+      <div class="keys">
+        <div><strong>P1</strong></div><div><kbd>A</kbd>/<kbd>D</kbd> move, <kbd>W</kbd> jump, <kbd>F</kbd> attack, <kbd>G</kbd> block</div>
+        <div><strong>P2</strong></div><div><kbd>&larr;</kbd>/<kbd>&rarr;</kbd> move, <kbd>&uarr;</kbd> jump, <kbd>L</kbd> attack, <kbd>;</kbd> block</div>
+      </div>
+      <div class="muted">
+        Press <kbd>Enter</kbd> to start, <kbd>P</kbd> to pause, <kbd>R</kbd> to reset.
+      </div>
+    </footer>
+  </div>
+  <div class="toast">Tip: This is a single <code>index.html</code> and works on GitHub Pages.</div>
+
+  <!-- Help overlay -->
+  <div id="help" class="overlay" aria-hidden="true">
+    <div class="card">
+      <h2>How to Play</h2>
+      <div class="grid-2">
+        <div>
+          <p><strong>Player 1</strong></p>
+          <p><kbd>A</kbd>/<kbd>D</kbd> move</p>
+          <p><kbd>W</kbd> jump</p>
+          <p><kbd>F</kbd> attack</p>
+          <p><kbd>G</kbd> block</p>
+        </div>
+        <div>
+          <p><strong>Player 2</strong></p>
+          <p><kbd>&larr;</kbd>/<kbd>&rarr;</kbd> move</p>
+          <p><kbd>&uarr;</kbd> jump</p>
+          <p><kbd>L</kbd> attack</p>
+          <p><kbd>;</kbd> block</p>
+        </div>
+      </div>
+      <p class="muted">First to reduce the other to 0 wins. Blocking reduces damage. Press <kbd>Enter</kbd> to (re)start a round.</p>
+      <div style="display:flex; gap:.5rem; justify-content:flex-end; margin-top:.5rem;">
+        <button id="btnCloseHelp">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  ;(() => {
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    // ===== Utility =====
+    const W = canvas.width, H = canvas.height;
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+    // ===== World =====
+    const GROUND_Y = H - 80;
+    const GRAVITY = 0.9; // px/frame^2
+
+    // ===== Fighter =====
+    class Fighter {
+      constructor(opts){
+        Object.assign(this, {
+          x: 0, y: 0, w: 52, h: 92,
+          vx: 0, vy: 0,
+          speed: 4,
+          jump: 17,
+          facing: 1, // 1 = right, -1 = left
+          color: '#fff',
+          tint: '#fff',
+          health: 100,
+          blocking: false,
+          attackCooldown: 0,
+          hitlag: 0,
+          name: 'F'
+        }, opts);
+      }
+      rect(){ return { x:this.x, y:this.y, w:this.w, h:this.h }; }
+      get feet(){ return this.y + this.h; }
+      get onGround(){ return this.feet >= GROUND_Y; }
+      update(input){
+        if (this.hitlag > 0) { this.hitlag--; return; }
+        // Horizontal
+        const left = input.left ? -1 : 0;
+        const right = input.right ? 1 : 0;
+        const dir = left + right; // cancels if both pressed
+        this.vx = dir * this.speed;
+        if (dir) this.facing = Math.sign(dir);
+        // Jump
+        if (input.jump && this.onGround) this.vy = -this.jump;
+        // Gravity & integrate
+        this.vy += GRAVITY;
+        this.x += this.vx;
+        this.y += this.vy;
+        // Boundaries
+        if (this.feet >= GROUND_Y){ this.y = GROUND_Y - this.h; this.vy = 0; }
+        this.x = clamp(this.x, 16, W - this.w - 16);
+        // Block & cooldown
+        this.blocking = !!input.block;
+        if (this.attackCooldown > 0) this.attackCooldown--;
+      }
+      attack(){
+        if (this.attackCooldown > 0) return null;
+        this.attackCooldown = 26; // ~0.43s
+        const range = 46;
+        return {
+          x: this.facing === 1 ? this.x + this.w : this.x - range,
+          y: this.y + 26,
+          w: range,
+          h: 28,
+          dmg: 12,
+          kb: 9 * this.facing
+        };
+      }
+      draw(){
+        // shadow
+        ctx.fillStyle = 'rgba(0,0,0,.35)';
+        const sw = this.w * .85, sh = 10;
+        ctx.beginPath();
+        ctx.ellipse(this.x + this.w/2, this.y + this.h, sw/2, sh, 0, 0, Math.PI*2);
+        ctx.fill();
+        // body
+        const body = ctx.createLinearGradient(0, this.y, 0, this.y + this.h);
+        body.addColorStop(0, '#0e1626');
+        body.addColorStop(1, this.tint);
+        ctx.fillStyle = body;
+        ctx.fillRect(this.x, this.y, this.w, this.h);
+        // visor & edge
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x + 8, this.y + 14, this.w - 16, 6);
+        ctx.fillRect(this.facing === 1 ? this.x + this.w - 6 : this.x, this.y + 32, 6, 26);
+      }
+    }
+
+    // ===== Input =====
+    const keys = new Set();
+    const inputP1 = { left:false,right:false,jump:false,block:false,attack:false };
+    const inputP2 = { left:false,right:false,jump:false,block:false,attack:false };
+
+    function updateInputs(){
+      inputP1.left  = keys.has('KeyA');
+      inputP1.right = keys.has('KeyD');
+      inputP1.jump  = keys.has('KeyW');
+      inputP1.block = keys.has('KeyG');
+      inputP1.attack= keys.has('KeyF');
+
+      inputP2.left  = keys.has('ArrowLeft');
+      inputP2.right = keys.has('ArrowRight');
+      inputP2.jump  = keys.has('ArrowUp');
+      inputP2.block = keys.has('Semicolon'); // ;
+      inputP2.attack= keys.has('KeyL');
+    }
+
+    const PREVENT = new Set(['ArrowUp','ArrowLeft','ArrowRight','Space']);
+    window.addEventListener('keydown', e=>{ keys.add(e.code); if (PREVENT.has(e.code)) e.preventDefault(); });
+    window.addEventListener('keyup', e=>{ keys.delete(e.code); });
+
+    // ===== Game objects & state =====
+    const p1 = new Fighter({ x: 150, y: GROUND_Y-92, color: 'var(--p1)', tint:'#12351f', name:'P1' });
+    const p2 = new Fighter({ x: W-150-52, y: GROUND_Y-92, color: 'var(--p2)', tint:'#102341', name:'P2', facing:-1 });
+
+    const hp1 = document.getElementById('hp1');
+    const hp2 = document.getElementById('hp2');
+    const timerEl = document.getElementById('timer');
+
+    let timeLeft = 60; // seconds
+    let lastTick = performance.now();
+    let paused = true;       // start paused with a prompt
+    let gameOver = false;
+
+    // ===== UI helpers =====
+    function banner(text){
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,.35)';
+      ctx.fillRect(0,0,W,H);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 42px ui-sans-serif, system-ui';
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(text, W/2, H/2);
+      ctx.font = '600 16px ui-sans-serif, system-ui';
+      ctx.fillText('Press Enter to start', W/2, H/2 + 40);
+      ctx.restore();
+    }
+
+    function drawBackground(){
+      // ground
+      ctx.fillStyle = '#0a1020';
+      ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+      // horizon
+      ctx.strokeStyle = '#1f2a44';
+      ctx.beginPath(); ctx.moveTo(0, GROUND_Y); ctx.lineTo(W, GROUND_Y); ctx.stroke();
+      // parallax glow
+      for(let i=0;i<6;i++){
+        const x = (i/5)*W;
+        ctx.fillStyle = `rgba(96,165,250,${0.05 + i*0.02})`;
+        ctx.beginPath(); ctx.arc(x, 40 + i*6, 80 + i*30, 0, Math.PI*2); ctx.fill();
+      }
+    }
+
+    function intersects(a, b){
+      return !(a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y);
+    }
+
+    function applyHit(target, hb){
+      const blocked = target.blocking && target.onGround;
+      const dmg = blocked ? Math.ceil(hb.dmg * 0.25) : hb.dmg;
+      const kb = blocked ? hb.kb * 0.3 : hb.kb;
+      target.health = clamp(target.health - dmg, 0, 100);
+      target.vx = kb; target.vy = -6; target.hitlag = blocked ? 6 : 10;
+      if (target.health <= 0) { endRound('KO!'); }
+    }
+
+    function endRound(reason){
+      gameOver = true;
+      const winner = p1.health === p2.health ? 'Draw' : (p1.health > p2.health ? 'P1' : 'P2');
+      paused = true;
+      draw();
+      banner(`${reason} — ${winner === 'Draw' ? 'Draw' : winner + ' Wins!'}`);
+    }
+
+    function reset(){
+      p1.x = 150; p1.y = GROUND_Y-p1.h; p1.vx = p1.vy = 0; p1.health = 100; p1.facing = 1; p1.attackCooldown = 0; p1.hitlag=0;
+      p2.x = W-150-p2.w; p2.y = GROUND_Y-p2.h; p2.vx = p2.vy = 0; p2.health = 100; p2.facing = -1; p2.attackCooldown = 0; p2.hitlag=0;
+      timeLeft = 60; timerEl.textContent = '60';
+      paused = true; gameOver = false;
+      draw(); banner('Ready');
+    }
+
+    function tickTimer(now){
+      if (paused || gameOver) return;
+      if (now - lastTick >= 1000){
+        timeLeft = Math.max(0, timeLeft - 1);
+        timerEl.textContent = String(timeLeft);
+        lastTick = now;
+        if (timeLeft === 0) endRound('Time!');
+      }
+    }
+
+    function combatPhase(){
+      if (paused || gameOver) return;
+      if (inputP1.attack){ const hb = p1.attack(); if (hb && intersects(hb, p2.rect())) applyHit(p2, hb); }
+      if (inputP2.attack){ const hb = p2.attack(); if (hb && intersects(hb, p1.rect())) applyHit(p1, hb); }
+    }
+
+    function draw(){
+      ctx.clearRect(0,0,W,H);
+      drawBackground();
+      p1.draw();
+      p2.draw();
+      // names
+      ctx.fillStyle = 'rgba(230,237,243,.85)';
+      ctx.font = '600 14px ui-sans-serif, system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText('P1', p1.x + p1.w/2, p1.y - 10);
+      ctx.fillText('P2', p2.x + p2.w/2, p2.y - 10);
+      // health bars UI
+      hp1.style.width = p1.health + '%';
+      hp2.style.width = p2.health + '%';
+    }
+
+    function update(){
+      if (!paused && !gameOver){
+        p1.update(inputP1);
+        p2.update(inputP2);
+        // auto face if near
+        if (Math.abs(p1.x - p2.x) < 200){
+          p1.facing = p1.x < p2.x ? 1 : -1;
+          p2.facing = p2.x > p1.x ? -1 : 1;
+        }
+      }
+      combatPhase();
+      draw();
+    }
+
+    function loop(now){
+      updateInputs();
+      update();
+      if (paused && !gameOver) { banner('Ready'); }
+      tickTimer(now);
+      requestAnimationFrame(loop);
+    }
+
+    // ===== Buttons & hotkeys =====
+    document.getElementById('btnPause').addEventListener('click', ()=>{ paused = !paused; });
+    document.getElementById('btnReset').addEventListener('click', reset);
+
+    const help = document.getElementById('help');
+    const btnHelp = document.getElementById('btnHelp');
+    const btnCloseHelp = document.getElementById('btnCloseHelp');
+    btnHelp.addEventListener('click', ()=> help.setAttribute('aria-hidden','false'));
+    btnCloseHelp.addEventListener('click', ()=> help.setAttribute('aria-hidden','true'));
+
+    window.addEventListener('keydown', (e)=>{
+      if (e.code === 'Enter'){ paused = false; if (gameOver){ reset(); paused = false; } }
+      if (e.code === 'KeyP'){ paused = !paused; }
+      if (e.code === 'KeyR'){ reset(); }
+      if (e.code === 'Escape'){ help.setAttribute('aria-hidden','true'); }
+      if (e.code === 'KeyH'){ help.setAttribute('aria-hidden','false'); }
+    });
+
+    // ===== Boot =====
+    reset();
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>
